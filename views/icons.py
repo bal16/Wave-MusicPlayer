@@ -59,6 +59,18 @@ def get_repeat():
     return load_icon("repeat", 20, 20)
 
 
+def get_repeat_on():
+    return load_icon("repeaton", 20, 20)
+
+
+def get_shuffle():
+    return load_icon("shuffle", 20, 20)
+
+
+def get_shuffle_on():
+    return load_icon("shuffleon", 20, 20)
+
+
 def get_heart_outline(size: int = 20):
     return load_icon("heart_outline", size, size)
 
