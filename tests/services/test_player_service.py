@@ -236,3 +236,74 @@ def test_auto_next_wraps_on_media_end(service, backend):
     backend.simulate_end()
     assert service.current.id == 1
     assert backend.loaded == "/music/1.mp3"
+
+
+# -- shuffle / repeat --
+
+
+def test_toggle_shuffle_empty_queue_flips_flag(service):
+    assert service.is_shuffled is False
+    assert service.toggle_shuffle() is True
+    assert service.is_shuffled is True
+    assert service.toggle_shuffle() is False
+    assert service.is_shuffled is False
+
+
+def test_toggle_shuffle_keeps_current_first_and_shuffles_rest(service, monkeypatch):
+    monkeypatch.setattr("services.player_service.random.shuffle", lambda seq: seq.reverse())
+    songs = _songs(4)
+    service.play_queue(songs, 1)  # song 2
+    assert service.toggle_shuffle() is True
+    assert service.current.id == 2
+    assert [s.id for s in service._queue] == [2, 4, 3, 1]
+    assert service._index == 0
+
+
+def test_toggle_shuffle_off_restores_original_order_and_index(service, monkeypatch):
+    monkeypatch.setattr("services.player_service.random.shuffle", lambda seq: seq.reverse())
+    songs = _songs(4)
+    service.play_queue(songs, 1)  # song 2
+    service.toggle_shuffle()
+    assert service.next().id == 4  # advance to song 4 while shuffled
+    assert service.toggle_shuffle() is False
+    assert [s.id for s in service._queue] == [1, 2, 3, 4]
+    assert service.current.id == 4
+    assert service._index == 3
+
+
+def test_play_queue_while_shuffled_keeps_clicked_first(service, monkeypatch):
+    monkeypatch.setattr("services.player_service.random.shuffle", lambda seq: seq.reverse())
+    service.toggle_shuffle()
+    current = service.play_queue(_songs(4), 2)  # song 3
+    assert current.id == 3
+    assert [s.id for s in service._queue] == [3, 4, 2, 1]
+    assert service._index == 0
+
+
+def test_stop_clears_original_queue(service):
+    service.play_queue(_songs(3), 0)
+    service.stop()
+    assert service._original_queue == []
+
+
+def test_toggle_repeat_replays_on_media_end_and_advances_when_off(service, backend):
+    songs = _songs(3)
+    service.play_queue(songs, 0)
+    assert service.is_repeating is False
+    assert service.toggle_repeat() is True
+    assert service.is_repeating is True
+
+    backend.simulate_end()
+    assert service.current.id == 1
+    assert backend.loaded == "/music/1.mp3"
+    assert backend.load_calls == ["/music/1.mp3", "/music/1.mp3"]
+
+    assert service.toggle_repeat() is False
+    backend.simulate_end()
+    assert service.current.id == 2
+
+
+def test_manual_next_still_advances_when_repeating(service):
+    service.play_queue(_songs(3), 0)
+    service.toggle_repeat()
+    assert service.next().id == 2

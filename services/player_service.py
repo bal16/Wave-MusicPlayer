@@ -8,6 +8,7 @@ must marshal UI updates themselves (the controller uses view.after).
 
 from __future__ import annotations
 
+import random
 from collections.abc import Callable
 
 from loguru import logger
@@ -36,9 +37,12 @@ class PlayerService:
         """Wire a backend and start with an empty queue (see class docs)."""
         self._backend = backend
         self._queue: list[Song] = []
+        self._original_queue: list[Song] = []
         self._index = 0
         self._volume = 1.0
         self._muted = False
+        self._shuffle = False
+        self._repeat = False
         self._listeners: dict[str, list[Callable]] = {}
         backend.on_end(self._on_media_end)
 
@@ -87,6 +91,24 @@ class PlayerService:
         return self._backend.is_playing()
 
     @property
+    def is_shuffled(self) -> bool:
+        """Whether shuffle mode is active.
+
+        Returns:
+            True when the queue is shuffled, False otherwise.
+        """
+        return self._shuffle
+
+    @property
+    def is_repeating(self) -> bool:
+        """Whether single-track repeat mode is active.
+
+        Returns:
+            True when the current track repeats on end, False otherwise.
+        """
+        return self._repeat
+
+    @property
     def volume(self) -> float:
         """Effective output gain.
 
@@ -129,8 +151,17 @@ class PlayerService:
         """
         if not songs:
             return None
-        self._queue = list(songs)
-        self._index = max(0, min(index, len(self._queue) - 1))
+        self._original_queue = list(songs)
+        start = max(0, min(index, len(songs) - 1))
+        if self._shuffle:
+            picked = songs[start]
+            rest = [s for i, s in enumerate(songs) if i != start]
+            random.shuffle(rest)
+            self._queue = [picked, *rest]
+            self._index = 0
+        else:
+            self._queue = list(songs)
+            self._index = start
         self._play_current()
         return self.current
 
@@ -219,9 +250,50 @@ class PlayerService:
         self._publish(STATE_CHANGED_EVENT, playing=self._backend.is_playing())
         return self._muted
 
+    def toggle_shuffle(self) -> bool:
+        """Toggle shuffle mode and reorder any active queue.
+
+        When enabled on a non-empty queue, keeps the current song at index 0
+        and shuffles the remaining tracks. When disabled, restores the
+        original queue order and repositions the cursor on the current song.
+
+        Returns:
+            True when shuffle is now enabled, False otherwise.
+        """
+        self._shuffle = not self._shuffle
+        if self._queue:
+            current = self.current
+            if self._shuffle:
+                if current is not None:
+                    rest = [s for i, s in enumerate(self._queue) if i != self._index]
+                    random.shuffle(rest)
+                    self._queue = [current, *rest]
+                    self._index = 0
+            else:
+                self._queue = list(self._original_queue)
+                self._index = next(
+                    (
+                        i
+                        for i, s in enumerate(self._queue)
+                        if current is not None and s.id == current.id
+                    ),
+                    0,
+                )
+        return self._shuffle
+
+    def toggle_repeat(self) -> bool:
+        """Toggle single-track repeat mode.
+
+        Returns:
+            True when repeat is now enabled, False otherwise.
+        """
+        self._repeat = not self._repeat
+        return self._repeat
+
     def stop(self) -> None:
         """Clear the queue, halt the engine, and publish the stopped state."""
         self._queue = []
+        self._original_queue = []
         self._index = 0
         self._backend.stop()
         self._publish(STATE_CHANGED_EVENT, playing=False)
@@ -260,6 +332,9 @@ class PlayerService:
         # Arrives on the backend's audio thread — wrap to the first song
         # (locked decision: full-library queue + wrap).
         if not self._queue:
+            return
+        if self._repeat:
+            self._play_current()
             return
         self._index = (self._index + 1) % len(self._queue)
         self._play_current()
