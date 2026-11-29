@@ -44,11 +44,16 @@ def test_playlist_defaults():
 
 
 @pytest.mark.parametrize(
-    "entity", [SongDraft(title="x"), Song(id=1, title="x"), Playlist(id=1, name="x")]
+    ("entity", "field_name"),
+    [
+        (SongDraft(title="x"), "title"),
+        (Song(id=1, title="x"), "title"),
+        (Playlist(id=1, name="x"), "name"),
+    ],
 )
-def test_entities_are_frozen(entity):
+def test_entities_are_frozen(entity, field_name):
     with pytest.raises(FrozenInstanceError):
-        entity.title = "changed"  # type: ignore[misc]
+        setattr(entity, field_name, "changed")
 
 
 def test_entities_compare_by_value():
