@@ -527,6 +527,28 @@ def test_volume_and_mute_delegate():
     assert view.muted_states == [True]
 
 
+def test_toggle_shuffle_and_repeat_delegate():
+    class ShuffleRepeatPlayer(FakePlayer):
+        def __init__(self):
+            super().__init__()
+            self._shuffled = False
+            self._repeating = False
+
+        def toggle_shuffle(self) -> bool:
+            self._shuffled = not self._shuffled
+            return self._shuffled
+
+        def toggle_repeat(self) -> bool:
+            self._repeating = not self._repeating
+            return self._repeating
+
+    controller, _ = build_controller(player=ShuffleRepeatPlayer())
+    assert controller.handle_toggle_shuffle() is True
+    assert controller.handle_toggle_shuffle() is False
+    assert controller.handle_toggle_repeat() is True
+    assert controller.handle_toggle_repeat() is False
+
+
 def test_toggle_current_favorite_updates_row():
     class PlayingPlayer(FakePlayer):
         def __init__(self, current):

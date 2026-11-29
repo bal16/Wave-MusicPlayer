@@ -242,6 +242,16 @@ class MainController:
         logger.debug(f"Mute -> {muted}")
         self.view.set_muted(muted)
 
+    def handle_toggle_shuffle(self) -> bool:
+        shuffled = self.player.toggle_shuffle()
+        logger.debug(f"Toggle shuffle -> {shuffled}")
+        return shuffled
+
+    def handle_toggle_repeat(self) -> bool:
+        repeating = self.player.toggle_repeat()
+        logger.debug(f"Toggle repeat -> {repeating}")
+        return repeating
+
     def handle_toggle_current_favorite(self) -> None:
         """Toggle love for the playing track without rebuilding the list."""
         song = self.player.current
