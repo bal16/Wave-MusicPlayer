@@ -6,10 +6,12 @@ from unittest.mock import MagicMock
 
 from tests.support import fake_tk
 from tests.support.doubles import make_song
+from views.theme import theme
 from views.widgets.main_content import (
     CHUNK_SIZE,
     CHUNK_THRESHOLD,
     MAX_VISIBLE_ROWS,
+    SEARCH_DEBOUNCE_MS,
     MainContent,
 )
 
@@ -22,6 +24,7 @@ def test_constants_are_sane():
     assert MAX_VISIBLE_ROWS == 300
     assert CHUNK_THRESHOLD == 80
     assert CHUNK_SIZE == 40
+    assert SEARCH_DEBOUNCE_MS == 200
 
 
 def test_set_header_changes_label():
@@ -154,3 +157,88 @@ def test_emitters_are_noops_without_callbacks():
     content._emit_favorite(1)
     content._emit_add_to_playlist(1)
     content._emit_remove(1)
+
+
+def test_set_songs_empty_filtered_shows_filter_empty_state():
+    content = make_content()
+    content.set_songs([], filtered=True)
+    assert content.lbl_empty.kwargs["text"] == "No songs match your filter"
+    assert content.lbl_empty.winfo_ismapped() is True
+
+
+def test_search_key_release_debounces_and_cancels_previous(monkeypatch):
+    content = make_content()
+    on_search = MagicMock()
+    content.on_search = on_search
+
+    scheduled = []
+    cancelled = []
+
+    def fake_after(ms, func=None, *args):
+        job_id = len(scheduled) + 1
+        scheduled.append((job_id, ms, func, args))
+        return job_id
+
+    monkeypatch.setattr(content, "after", fake_after)
+    monkeypatch.setattr(content, "after_cancel", lambda job_id: cancelled.append(job_id))
+
+    content.search_entry.insert(0, "r")
+    content.search_entry.emit("<KeyRelease>")
+    content.search_entry.insert("end", "ock")
+    content.search_entry.emit("<KeyRelease>")
+
+    assert cancelled == [1]
+    assert len(scheduled) == 2
+    assert scheduled[1][1] == SEARCH_DEBOUNCE_MS
+    on_search.assert_not_called()
+
+    # Fire the latest debounced callback.
+    scheduled[1][2](*scheduled[1][3])
+    on_search.assert_called_once_with("rock")
+
+
+def test_search_submit_and_escape_clear():
+    content = make_content()
+    on_search = MagicMock()
+    content.on_search = on_search
+
+    content.search_entry.insert(0, "jazz")
+    content.search_entry.emit("<Return>")
+    on_search.assert_called_once_with("jazz")
+
+    # Duplicate submit with unchanged query is ignored.
+    content.search_entry.emit("<Return>")
+    on_search.assert_called_once_with("jazz")
+
+    content.search_entry.emit("<Escape>")
+    assert content.search_entry.get() == ""
+    assert on_search.call_args_list[-1].args == ("",)
+
+
+def test_cancel_pending_search_ignores_after_cancel_errors(monkeypatch):
+    content = make_content()
+    content._search_after_id = 42
+    monkeypatch.setattr(content, "after_cancel", MagicMock(side_effect=ValueError("already fired")))
+    content._cancel_pending_search()
+    assert content._search_after_id is None
+
+
+def test_favorites_filter_button_and_set_favorites_filter():
+    content = make_content()
+    # Safe without callback
+    content.btn_favorites_filter.invoke()
+
+    toggle = MagicMock()
+    content.on_toggle_favorites_filter = toggle
+    content.btn_favorites_filter.invoke()
+    toggle.assert_called_once()
+
+    content.set_favorites_filter(True)
+    assert content.btn_favorites_filter.text == "♥ Favorites"
+    assert content.btn_favorites_filter.kwargs["fg_color"] == theme.colors.accent
+    assert content.btn_favorites_filter.kwargs["text_color"] == theme.colors.bg_app
+
+    content.set_favorites_filter(False)
+    assert content.btn_favorites_filter.text == "♡ Favorites"
+    assert content.btn_favorites_filter.kwargs["fg_color"] == theme.colors.surface
+    assert content.btn_favorites_filter.kwargs["text_color"] == theme.colors.text_primary

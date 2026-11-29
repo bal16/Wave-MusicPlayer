@@ -23,6 +23,8 @@ def view(monkeypatch):
 def controller():
     mock = MagicMock()
     mock.player.current = None
+    mock.search_query = ""
+    mock.favorites_only = False
     return mock
 
 
@@ -82,6 +84,8 @@ def test_set_controller_binds_every_callback(view, controller):
     assert view.main_area.on_favorite == view._on_favorite_song
     assert view.main_area.on_add_to_playlist == view._on_add_song_to_playlist
     assert view.main_area.on_remove_from_playlist == view._on_remove_song_from_playlist
+    assert view.main_area.on_search == view._on_search
+    assert view.main_area.on_toggle_favorites_filter == view._on_toggle_favorites_filter
     assert view.playlist_view.on_select is controller.handle_select_playlist
     assert view.playlist_view.on_create == view._on_create_playlist
     assert view.playlist_view.on_rename == view._on_rename_playlist
@@ -568,3 +572,72 @@ def test_seek_commit_resets_flag_on_error(view, controller):
     with pytest.raises(RuntimeError):
         view._on_seek_commit(12.0)
     assert controller.seeking is False
+
+
+# -- search & favorites filter --
+
+
+def test_on_search_delegates_and_requires_controller(view, controller):
+    view._on_search("rock")
+    controller.handle_search.assert_not_called()
+
+    bound_view(view, controller)
+    view._on_search("rock")
+    controller.handle_search.assert_called_once_with("rock")
+
+
+def test_on_toggle_favorites_filter_updates_button_and_requires_controller(view, controller):
+    view._on_toggle_favorites_filter()
+    controller.handle_toggle_favorites_filter.assert_not_called()
+
+    controller.handle_toggle_favorites_filter.return_value = True
+    bound_view(view, controller)
+    view.main_area.set_favorites_filter = MagicMock()
+    view._on_toggle_favorites_filter()
+    controller.handle_toggle_favorites_filter.assert_called_once()
+    view.main_area.set_favorites_filter.assert_called_once_with(True)
+
+
+def test_show_songs_and_playlist_songs_propagate_filtered_empty_state(view, controller):
+    bound_view(view, controller)
+
+    view.show_songs([])
+    assert view.main_area.lbl_empty.kwargs["text"] == "No songs yet — Add a folder to start"
+
+    controller.search_query = "missing"
+    view.show_songs([])
+    assert view.main_area.lbl_empty.kwargs["text"] == "No songs match your filter"
+
+    controller.search_query = ""
+    controller.favorites_only = True
+    view.show_playlist_songs(make_playlist(1, name="Mix"), [])
+    assert view.main_area.lbl_empty.kwargs["text"] == "No songs match your filter"
+
+
+def test_on_favorite_song_refreshes_view_when_unfavorited_under_favorites_filter(view, controller):
+    song = make_song(1, is_favorite=False)
+    controller.favorites_only = True
+    controller.player.current = song
+    controller.handle_get_song.return_value = song
+    bound_view(view, controller)
+    view.refresh_song_row = MagicMock()
+    view.player_bar.set_favorite = MagicMock()
+
+    view._on_favorite_song(1)
+
+    view.player_bar.set_favorite.assert_called_once_with(False)
+    controller.refresh_current_view.assert_called_once()
+    view.refresh_song_row.assert_not_called()
+
+
+def test_on_favorite_song_keeps_fast_path_when_favorited_under_favorites_filter(view, controller):
+    updated = make_song(1, is_favorite=True)
+    controller.favorites_only = True
+    controller.handle_get_song.return_value = updated
+    bound_view(view, controller)
+    view.refresh_song_row = MagicMock()
+
+    view._on_favorite_song(1)
+
+    view.refresh_song_row.assert_called_once_with(updated)
+    controller.refresh_current_view.assert_not_called()

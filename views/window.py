@@ -54,6 +54,8 @@ class View(ctk.CTk):
         self.main_area.on_favorite = self._on_favorite_song
         self.main_area.on_add_to_playlist = self._on_add_song_to_playlist
         self.main_area.on_remove_from_playlist = self._on_remove_song_from_playlist
+        self.main_area.on_search = self._on_search
+        self.main_area.on_toggle_favorites_filter = self._on_toggle_favorites_filter
         self.playlist_view.on_select = controller.handle_select_playlist
         self.playlist_view.on_create = self._on_create_playlist
         self.playlist_view.on_rename = self._on_rename_playlist
@@ -129,12 +131,20 @@ class View(ctk.CTk):
         self.player_bar = PlayerBar(self, height=90, corner_radius=0, fg_color="#0f0f0f")
         self.player_bar.grid(row=1, column=0, columnspan=2, sticky="ew")
 
+    def _is_filtered(self) -> bool:
+        return bool(
+            getattr(self.controller, "search_query", "")
+            or getattr(self.controller, "favorites_only", False)
+        )
+
     def show_songs(self, songs: list[Song]) -> None:
         """Render songs in place (no frame recreate)."""
         self.playlist_view.grid_remove()
         self.main_area.grid(row=0, column=1, sticky="nsew", padx=0, pady=0)
         self.main_area.set_header("All Music")
-        self.main_area.set_songs(songs, playing_id=self._current_song_id())
+        self.main_area.set_songs(
+            songs, playing_id=self._current_song_id(), filtered=self._is_filtered()
+        )
 
     def show_playlists(self, playlists: list[Playlist]) -> None:
         """Render the playlist overview in the main cell."""
@@ -147,7 +157,12 @@ class View(ctk.CTk):
         self.playlist_view.grid_remove()
         self.main_area.grid(row=0, column=1, sticky="nsew", padx=0, pady=0)
         self.main_area.set_header(playlist.name)
-        self.main_area.set_songs(songs, allow_remove=True, playing_id=self._current_song_id())
+        self.main_area.set_songs(
+            songs,
+            allow_remove=True,
+            playing_id=self._current_song_id(),
+            filtered=self._is_filtered(),
+        )
 
     def _current_song_id(self) -> int | None:
         """Id of the track in the player, if any (drives row highlight)."""
@@ -241,7 +256,21 @@ class View(ctk.CTk):
         if updated is None:
             self.controller.refresh_current_view()
             return
+        if getattr(self.controller, "favorites_only", False) and not updated.is_favorite:
+            if updated.id is not None and updated.id == self._current_song_id():
+                self.player_bar.set_favorite(updated.is_favorite)
+            self.controller.refresh_current_view()
+            return
         self.refresh_song_row(updated)
+
+    def _on_search(self, query: str) -> None:
+        if self.controller is not None:
+            self.controller.handle_search(query)
+
+    def _on_toggle_favorites_filter(self) -> None:
+        if self.controller is not None:
+            active = self.controller.handle_toggle_favorites_filter()
+            self.main_area.set_favorites_filter(active)
 
     def _on_navigate(self, target: str) -> None:
         if self.controller is None:

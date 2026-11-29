@@ -22,6 +22,7 @@ MAX_VISIBLE_ROWS = 300
 # The empty-state label doubles as the "Loading… i/N" readout meanwhile.
 CHUNK_THRESHOLD = 80
 CHUNK_SIZE = 40
+SEARCH_DEBOUNCE_MS = 200
 
 
 class MainContent(ctk.CTkFrame):
@@ -33,10 +34,45 @@ class MainContent(ctk.CTkFrame):
         self.on_favorite: Callable[[int], None] | None = None
         self.on_add_to_playlist: Callable[[int], None] | None = None
         self.on_remove_from_playlist: Callable[[int], None] | None = None
+        self.on_search: Callable[[str], None] | None = None
+        self.on_toggle_favorites_filter: Callable[[], None] | None = None
 
-        # Header text
-        self.lbl_header = ctk.CTkLabel(self, text="All Music", font=theme.fonts.header)
-        self.lbl_header.pack(pady=30, padx=40, anchor="w")
+        # Header bar: title on the left, search + favorites filter on the right.
+        header_bar = ctk.CTkFrame(self, fg_color="transparent")
+        header_bar.pack(fill="x", pady=(30, 20), padx=40)
+
+        self.lbl_header = ctk.CTkLabel(header_bar, text="All Music", font=theme.fonts.header)
+        self.lbl_header.pack(side="left")
+
+        controls = ctk.CTkFrame(header_bar, fg_color="transparent")
+        controls.pack(side="right")
+
+        self.search_entry = ctk.CTkEntry(
+            controls,
+            placeholder_text="Search title, artist, album...",
+            width=240,
+            fg_color=theme.colors.surface,
+            border_color=theme.colors.hover,
+            text_color=theme.colors.text_primary,
+            font=theme.fonts.small_muted,
+        )
+        self.search_entry.pack(side="left", padx=(0, theme.spacing.pad_m))
+        self.search_entry.bind("<KeyRelease>", self._on_search_key_release)
+        self.search_entry.bind("<Return>", self._on_search_submit)
+        self.search_entry.bind("<Escape>", self._on_search_clear)
+
+        self.btn_favorites_filter = ctk.CTkButton(
+            controls,
+            text="♡ Favorites",
+            width=110,
+            corner_radius=16,
+            fg_color=theme.colors.surface,
+            hover_color=theme.colors.hover,
+            text_color=theme.colors.text_primary,
+            font=theme.fonts.small_muted,
+            command=self._handle_favorites_filter,
+        )
+        self.btn_favorites_filter.pack(side="left")
 
         # Sticky column headings (outside the scroll area so they never scroll away).
         headings = ctk.CTkFrame(self, fg_color="transparent", height=30)
@@ -75,13 +111,69 @@ class MainContent(ctk.CTkFrame):
         self._row_by_id: dict[int, SongRow] = {}
         self._allow_remove = False
         self._playing_id: int | None = None
+        self._search_after_id: int | str | None = None
+        self._last_search_query: str = ""
 
     def set_header(self, title: str) -> None:
         """Change the header (e.g. playlist name) without recreating."""
         self.lbl_header.configure(text=title)
 
+    def set_favorites_filter(self, active: bool) -> None:
+        """Update the favorites filter toggle button appearance."""
+        if active:
+            self.btn_favorites_filter.configure(
+                text="♥ Favorites",
+                fg_color=theme.colors.accent,
+                text_color=theme.colors.bg_app,
+            )
+        else:
+            self.btn_favorites_filter.configure(
+                text="♡ Favorites",
+                fg_color=theme.colors.surface,
+                text_color=theme.colors.text_primary,
+            )
+
+    def _cancel_pending_search(self) -> None:
+        if self._search_after_id is not None:
+            try:
+                self.after_cancel(self._search_after_id)
+            except (ValueError, tk.TclError):
+                pass
+            self._search_after_id = None
+
+    def _on_search_key_release(self, _event=None) -> None:
+        self._cancel_pending_search()
+        self._search_after_id = self.after(SEARCH_DEBOUNCE_MS, self._commit_search)
+
+    def _on_search_submit(self, _event=None) -> None:
+        self._cancel_pending_search()
+        self._commit_search()
+
+    def _on_search_clear(self, _event=None) -> None:
+        self._cancel_pending_search()
+        self.search_entry.delete(0, "end")
+        self._commit_search()
+
+    def _commit_search(self, _event=None) -> None:
+        self._search_after_id = None
+        query = self.search_entry.get()
+        if query == self._last_search_query:
+            return
+        self._last_search_query = query
+        if self.on_search is not None:
+            self.on_search(query)
+
+    def _handle_favorites_filter(self) -> None:
+        if self.on_toggle_favorites_filter is not None:
+            self.on_toggle_favorites_filter()
+
     def set_songs(
-        self, songs: list[Song], *, allow_remove: bool = False, playing_id: int | None = None
+        self,
+        songs: list[Song],
+        *,
+        allow_remove: bool = False,
+        playing_id: int | None = None,
+        filtered: bool = False,
     ) -> None:
         """Replace the rendered rows in place (no frame recreate).
 
@@ -95,7 +187,10 @@ class MainContent(ctk.CTkFrame):
         visible = songs[:MAX_VISIBLE_ROWS]
 
         if not visible:
-            self.lbl_empty.configure(text="No songs yet — Add a folder to start")
+            empty_text = (
+                "No songs match your filter" if filtered else "No songs yet — Add a folder to start"
+            )
+            self.lbl_empty.configure(text=empty_text)
             self.lbl_empty.pack(fill="x", pady=20)
             self.lbl_overflow.pack_forget()
             return
