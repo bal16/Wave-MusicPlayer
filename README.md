@@ -58,10 +58,10 @@ Reasonable additions that are not scheduled yet:
 
 The latest release includes a ready-to-run Linux build:
 
-[Download Wave 0.1.1](https://github.com/bal16/Wave-MusicPlayer/releases/latest)
+[Download Wave 0.2.0](https://github.com/bal16/Wave-MusicPlayer/releases/latest)
 
 ```bash
-unzip Wave-0.1.1-linux-x86_64.zip
+unzip Wave-0.2.0-linux-x86_64.zip
 chmod +x Wave
 ./Wave
 ```
