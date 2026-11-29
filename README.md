@@ -102,7 +102,7 @@ uv run poe quality   # compile, lint, format check, and tests
 
 The tests run headless. Tkinter and CustomTkinter are replaced with a small fake toolkit, so no display or Xvfb is required.
 
-The app is split into `domain/`, `infrastructure/`, `services/`, `controllers/`, and `views/`. `app/container.py` wires them together and `main.py` starts the app. More detail lives in `docs/`: architecture, database schema, style guide, and smoke checklist.
+The app is split into `domain/`, `infrastructure/`, `services/`, `controllers/`, and `views/`. `app/container.py` wires them together and `main.py` starts the app. More detail lives in `docs/`: [architecture](docs/architecture.md), [system diagrams](docs/diagrams/README.md), [database schema](docs/schema.md), [style guide](docs/style-guide.md), and [smoke checklist](docs/smoke-fase2.md).
 
 ## Notes
 
