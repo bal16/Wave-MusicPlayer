@@ -45,6 +45,8 @@ class MainController:
         self.playlists = playlists
         self.current_view = VIEW_LIBRARY
         self.current_playlist_id: int | None = None
+        self.search_query: str = ""
+        self.favorites_only: bool = False
         # True while the user drags the seek slider (ticker holds off).
         self.seeking = False
         self._ticker_running = False
@@ -88,7 +90,7 @@ class MainController:
 
     def refresh_library_view(self) -> None:
         """Re-query songs and push them to the view (UI thread only)."""
-        songs = self.library.list_songs()
+        songs = self.library.list_songs(query=self.search_query, favorites_only=self.favorites_only)
         self.view.show_songs(songs)
 
     def refresh_current_view(self) -> None:
@@ -163,6 +165,17 @@ class MainController:
         logger.debug(f"Toggle favorite song {song_id} -> {result}")
         return result
 
+    def handle_search(self, query: str) -> None:
+        self.search_query = query
+        logger.debug(f"Search query -> {query!r}")
+        self.refresh_current_view()
+
+    def handle_toggle_favorites_filter(self) -> bool:
+        self.favorites_only = not self.favorites_only
+        logger.debug(f"Favorites filter -> {self.favorites_only}")
+        self.refresh_current_view()
+        return self.favorites_only
+
     # -- Playback handlers (Fase 2, F3 Play) --
 
     def handle_select_song(self, song_id: int) -> None:
@@ -178,8 +191,22 @@ class MainController:
     def _current_songs(self) -> list:
         """Songs backing queue/next/prev for the active view."""
         if self.current_view == VIEW_PLAYLIST_DETAIL and self.current_playlist_id is not None:
-            return self.playlists.songs_in_playlist(self.current_playlist_id)
-        return self.library.list_songs()
+            return self._filter_songs(self.playlists.songs_in_playlist(self.current_playlist_id))
+        return self.library.list_songs(query=self.search_query, favorites_only=self.favorites_only)
+
+    def _filter_songs(self, songs: list) -> list:
+        """Apply active search query and favorites filter to a song list."""
+        result = songs
+        if self.favorites_only:
+            result = [s for s in result if s.is_favorite]
+        q = self.search_query.strip().lower()
+        if q:
+            result = [
+                s
+                for s in result
+                if q in s.title.lower() or q in s.artist.lower() or q in s.album.lower()
+            ]
+        return result
 
     def handle_play_pause(self) -> None:
         playing = self.player.play_pause()
@@ -250,7 +277,7 @@ class MainController:
         if playlist is None:
             self.handle_show_playlists()
             return
-        songs = self.playlists.songs_in_playlist(playlist_id)
+        songs = self._filter_songs(self.playlists.songs_in_playlist(playlist_id))
         self.view.show_playlist_songs(playlist, songs)
 
     def handle_create_playlist(self, name: str, description: str = ""):

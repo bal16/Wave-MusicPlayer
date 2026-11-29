@@ -298,6 +298,181 @@ def test_current_songs_uses_library_otherwise():
     assert [s.id for s in controller._current_songs()] == [1]
 
 
+# -- search & favorites filter --
+
+
+class FilteringLibrary(FakeLibrary):
+    def __init__(self, songs=None):
+        super().__init__(songs)
+        self.list_calls: list[tuple[str, bool]] = []
+
+    def list_songs(self, query: str = "", favorites_only: bool = False):
+        self.list_calls.append((query, favorites_only))
+        result = list(self.songs)
+        if favorites_only:
+            result = [s for s in result if s.is_favorite]
+        q = query.strip().lower()
+        if q:
+            result = [
+                s
+                for s in result
+                if q in s.title.lower() or q in s.artist.lower() or q in s.album.lower()
+            ]
+        return result
+
+
+def test_handle_search_updates_query_and_refreshes_library_view():
+    songs = [
+        make_song(1, title="Bohemian Rhapsody", artist="Queen", album="Night"),
+        make_song(2, title="Yellow", artist="Coldplay", album="Parachutes"),
+        make_song(3, title="Don't Stop Me Now", artist="Queen", album="Jazz"),
+    ]
+    library = FilteringLibrary(songs)
+    controller, view = build_controller(library=library)
+
+    controller.handle_search("queen")
+
+    assert controller.search_query == "queen"
+    assert library.list_calls == [("queen", False)]
+    assert [s.id for s in view.shown[-1]] == [1, 3]
+
+
+def test_handle_search_filters_playlist_detail_view():
+    songs = [
+        make_song(1, title="Alpha", artist="Someone", album="Rock"),
+        make_song(2, title="Beta", artist="Other", album="Pop"),
+        make_song(3, title="Gamma", artist="Rockstar", album="Jazz"),
+    ]
+
+    class PlaylistWithSongs(FakePlaylists):
+        def songs_in_playlist(self, playlist_id):
+            return list(songs)
+
+    playlists = PlaylistWithSongs()
+    playlist = playlists.create_playlist("Mix")
+    controller, view = build_controller(playlists=playlists)
+    controller.current_view = VIEW_PLAYLIST_DETAIL
+    controller.current_playlist_id = playlist.id
+
+    controller.handle_search("  ROCK ")
+
+    assert controller.search_query == "  ROCK "
+    shown_playlist, shown_songs = view.playlist_songs_shown[-1]
+    assert shown_playlist == playlist
+    assert [s.id for s in shown_songs] == [1, 3]
+
+
+def test_handle_toggle_favorites_filter_toggles_and_filters_library():
+    songs = [
+        make_song(1, is_favorite=True),
+        make_song(2, is_favorite=False),
+        make_song(3, is_favorite=True),
+    ]
+    library = FilteringLibrary(songs)
+    controller, view = build_controller(library=library)
+
+    assert controller.handle_toggle_favorites_filter() is True
+    assert controller.favorites_only is True
+    assert library.list_calls[-1] == ("", True)
+    assert [s.id for s in view.shown[-1]] == [1, 3]
+
+    assert controller.handle_toggle_favorites_filter() is False
+    assert controller.favorites_only is False
+    assert library.list_calls[-1] == ("", False)
+    assert [s.id for s in view.shown[-1]] == [1, 2, 3]
+
+
+def test_handle_toggle_favorites_filter_filters_playlist_detail():
+    songs = [
+        make_song(1, title="Starlight", is_favorite=True),
+        make_song(2, title="Starlight II", is_favorite=False),
+        make_song(3, title="Other", is_favorite=True),
+    ]
+
+    class PlaylistWithSongs(FakePlaylists):
+        def songs_in_playlist(self, playlist_id):
+            return list(songs)
+
+    playlists = PlaylistWithSongs()
+    playlist = playlists.create_playlist("Mix")
+    controller, view = build_controller(playlists=playlists)
+    controller.current_view = VIEW_PLAYLIST_DETAIL
+    controller.current_playlist_id = playlist.id
+    controller.search_query = "star"
+
+    assert controller.handle_toggle_favorites_filter() is True
+    _, shown_songs = view.playlist_songs_shown[-1]
+    assert [s.id for s in shown_songs] == [1]
+
+
+def test_handle_select_song_queues_only_filtered_library_songs():
+    class RecordingPlayer(FakePlayer):
+        def __init__(self):
+            super().__init__()
+            self.queued: list = []
+            self.queued_index: int | None = None
+
+        def play_queue(self, songs, index: int = 0):
+            self.queued = list(songs)
+            self.queued_index = index
+            return super().play_queue(songs, index)
+
+    songs = [
+        make_song(1, title="Alpha", is_favorite=False),
+        make_song(2, title="Alpha Two", is_favorite=True),
+        make_song(3, title="Alpha Three", is_favorite=True),
+    ]
+    library = FilteringLibrary(songs)
+    player = RecordingPlayer()
+    controller, view = build_controller(library=library, player=player)
+
+    controller.search_query = "alpha"
+    controller.favorites_only = True
+    controller.handle_select_song(3)
+
+    assert [s.id for s in player.queued] == [2, 3]
+    assert player.queued_index == 1
+    assert [s.id for s in view.tracks] == [3]
+
+
+def test_handle_select_song_queues_only_filtered_playlist_songs():
+    class RecordingPlayer(FakePlayer):
+        def __init__(self):
+            super().__init__()
+            self.queued: list = []
+            self.queued_index: int | None = None
+
+        def play_queue(self, songs, index: int = 0):
+            self.queued = list(songs)
+            self.queued_index = index
+            return super().play_queue(songs, index)
+
+    songs = [
+        make_song(1, title="One", artist="A", is_favorite=True),
+        make_song(2, title="Two", artist="B", is_favorite=False),
+        make_song(3, title="Three", artist="A", is_favorite=True),
+    ]
+
+    class PlaylistWithSongs(FakePlaylists):
+        def songs_in_playlist(self, playlist_id):
+            return list(songs)
+
+    playlists = PlaylistWithSongs()
+    playlist = playlists.create_playlist("Mix")
+    player = RecordingPlayer()
+    controller, view = build_controller(player=player, playlists=playlists)
+    controller.current_view = VIEW_PLAYLIST_DETAIL
+    controller.current_playlist_id = playlist.id
+    controller.search_query = "A"
+    controller.favorites_only = True
+
+    controller.handle_select_song(3)
+
+    assert [s.id for s in player.queued] == [1, 3]
+    assert player.queued_index == 1
+    assert [s.id for s in view.tracks] == [3]
+
+
 # -- playback handlers --
 
 
