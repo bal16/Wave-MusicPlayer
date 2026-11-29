@@ -44,14 +44,19 @@ jobs:
       - name: Build single-file binary
         run: uv run poe dist
 
-      - name: Package release archive
+      - name: Package release archives
         shell: bash
         run: |
           chmod +x dist/Wave
-          ARCHIVE="Wave-${VERSION}-linux-x86_64.zip"
-          (cd dist && zip -r "../${ARCHIVE}" Wave)
-          sha256sum "${ARCHIVE}" > "${ARCHIVE}.sha256"
-          ls -lh "${ARCHIVE}" "${ARCHIVE}.sha256"
+          BIN_ARCHIVE="Wave-${VERSION}-linux-x86_64.zip"
+          SRC_ARCHIVE="Wave-${VERSION}-source.zip"
+          (cd dist && zip -r "../${BIN_ARCHIVE}" Wave)
+          git archive --format=zip --prefix="Wave-${VERSION}/" -o "${SRC_ARCHIVE}" HEAD
+          sha256sum "${BIN_ARCHIVE}" > "${BIN_ARCHIVE}.sha256"
+          sha256sum "${SRC_ARCHIVE}" > "${SRC_ARCHIVE}.sha256"
+          echo "BIN_SHA256=$(cut -d ' ' -f 1 "${BIN_ARCHIVE}.sha256")" >> "$GITHUB_ENV"
+          echo "SRC_SHA256=$(cut -d ' ' -f 1 "${SRC_ARCHIVE}.sha256")" >> "$GITHUB_ENV"
+          ls -lh "${BIN_ARCHIVE}" "${SRC_ARCHIVE}"
 
       - name: Generate release notes
         uses: orhun/git-cliff-action@v4
@@ -63,7 +68,22 @@ jobs:
         shell: bash
         run: |
           {
-            echo "## Download & Run (Linux x86_64)"
+            echo "# Wave ${VERSION}"
+            echo ""
+            cat cliff-notes.md
+            echo ""
+            echo "## Assets"
+            echo ""
+            echo "- \`Wave-${VERSION}-linux-x86_64.zip\` — single-file Linux x86_64 executable (\`Wave\`)"
+            echo "- \`Wave-${VERSION}-source.zip\` — complete source snapshot for this release"
+            echo "- GitHub-generated source archives (zip/tar.gz)"
+            echo ""
+            echo "### SHA-256"
+            echo ""
+            echo "- \`Wave-${VERSION}-linux-x86_64.zip\`: \`${BIN_SHA256}\`"
+            echo "- \`Wave-${VERSION}-source.zip\`: \`${SRC_SHA256}\`"
+            echo ""
+            echo "## Run"
             echo ""
             echo '```bash'
             echo "unzip Wave-${VERSION}-linux-x86_64.zip"
@@ -71,13 +91,20 @@ jobs:
             echo "./Wave"
             echo '```'
             echo ""
-            cat cliff-notes.md
+            echo "Requires Linux x86_64 and a desktop session. VLC is optional; miniaudio is used as fallback."
+            echo ""
+            echo "## License"
+            echo ""
+            echo "MIT. See [LICENSE](https://github.com/${GITHUB_REPOSITORY}/blob/v${VERSION}/LICENSE) and [THIRD_PARTY_NOTICES.md](https://github.com/${GITHUB_REPOSITORY}/blob/v${VERSION}/THIRD_PARTY_NOTICES.md)."
           } > RELEASE_NOTES.md
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          name: Wave ${{ env.VERSION }}
           body_path: RELEASE_NOTES.md
           files: |
             Wave-${{ env.VERSION }}-linux-x86_64.zip
             Wave-${{ env.VERSION }}-linux-x86_64.zip.sha256
+            Wave-${{ env.VERSION }}-source.zip
+            Wave-${{ env.VERSION }}-source.zip.sha256
