@@ -1,0 +1,83 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify tag matches pyproject.toml version
+        shell: bash
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          PKG_VERSION="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          echo "Tag version: $TAG_VERSION"
+          echo "Package version: $PKG_VERSION"
+          if [ "$TAG_VERSION" != "$PKG_VERSION" ]; then
+            echo "Error: tag version ($TAG_VERSION) does not match pyproject.toml ($PKG_VERSION)"
+            exit 1
+          fi
+          echo "VERSION=$PKG_VERSION" >> "$GITHUB_ENV"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Run quality gate
+        run: uv run poe quality
+
+      - name: Build single-file binary
+        run: uv run poe dist
+
+      - name: Package release archive
+        shell: bash
+        run: |
+          chmod +x dist/Wave
+          ARCHIVE="Wave-${VERSION}-linux-x86_64.zip"
+          (cd dist && zip -r "../${ARCHIVE}" Wave)
+          sha256sum "${ARCHIVE}" > "${ARCHIVE}.sha256"
+          ls -lh "${ARCHIVE}" "${ARCHIVE}.sha256"
+
+      - name: Generate release notes
+        uses: orhun/git-cliff-action@v4
+        with:
+          config: cliff.toml
+          args: --latest --strip header -o cliff-notes.md
+
+      - name: Build release description
+        shell: bash
+        run: |
+          {
+            echo "## Download & Run (Linux x86_64)"
+            echo ""
+            echo '```bash'
+            echo "unzip Wave-${VERSION}-linux-x86_64.zip"
+            echo "chmod +x Wave"
+            echo "./Wave"
+            echo '```'
+            echo ""
+            cat cliff-notes.md
+          } > RELEASE_NOTES.md
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          body_path: RELEASE_NOTES.md
+          files: |
+            Wave-${{ env.VERSION }}-linux-x86_64.zip
+            Wave-${{ env.VERSION }}-linux-x86_64.zip.sha256
