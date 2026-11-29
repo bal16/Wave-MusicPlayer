@@ -285,7 +285,30 @@ class FakeCTkSlider(FakeWidget):
 
 
 class FakeCTkEntry(FakeWidget):
-    pass
+    def __init__(self, master: Any = None, **kwargs: Any) -> None:
+        super().__init__(master, **kwargs)
+        self.kwargs.setdefault("_value", "")
+
+    def get(self) -> str:
+        return str(self.kwargs.get("_value", ""))
+
+    def insert(self, index: Any, text: str) -> None:
+        super().insert(index, text)
+        current = self.get()
+        if index == "end" or index == len(current):
+            self.kwargs["_value"] = current + text
+        elif isinstance(index, int):
+            self.kwargs["_value"] = current[:index] + text + current[index:]
+        else:
+            self.kwargs["_value"] = text
+
+    def delete(self, first: Any, last: Any = None) -> None:
+        current = self.get()
+        if first == 0 and last == "end":
+            self.kwargs["_value"] = ""
+        elif isinstance(first, int):
+            end = len(current) if last in (None, "end") else int(last)
+            self.kwargs["_value"] = current[:first] + current[end:]
 
 
 class FakeCTkTextbox(FakeWidget):
