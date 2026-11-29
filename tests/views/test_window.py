@@ -96,6 +96,8 @@ def test_set_controller_binds_every_callback(view, controller):
     assert view.player_bar.on_volume is controller.handle_volume
     assert view.player_bar.on_mute is controller.handle_mute
     assert view.player_bar.on_favorite is controller.handle_toggle_current_favorite
+    assert view.player_bar.on_shuffle == view._on_toggle_shuffle
+    assert view.player_bar.on_repeat == view._on_toggle_repeat
     assert view.player_bar.on_seek == view._on_seek_commit
     assert len(view.player_bar.slider.bindings["<ButtonPress-1>"]) == 2
     assert len(view.player_bar.slider.bindings["<ButtonRelease-1>"]) == 2
@@ -641,3 +643,27 @@ def test_on_favorite_song_keeps_fast_path_when_favorited_under_favorites_filter(
 
     view.refresh_song_row.assert_called_once_with(updated)
     controller.refresh_current_view.assert_not_called()
+
+
+def test_on_toggle_shuffle_updates_player_bar_and_requires_controller(view, controller):
+    view._on_toggle_shuffle()
+    controller.handle_toggle_shuffle.assert_not_called()
+
+    controller.handle_toggle_shuffle.return_value = True
+    bound_view(view, controller)
+    view.player_bar.set_shuffle = MagicMock()
+    view._on_toggle_shuffle()
+    controller.handle_toggle_shuffle.assert_called_once()
+    view.player_bar.set_shuffle.assert_called_once_with(True)
+
+
+def test_on_toggle_repeat_updates_player_bar_and_requires_controller(view, controller):
+    view._on_toggle_repeat()
+    controller.handle_toggle_repeat.assert_not_called()
+
+    controller.handle_toggle_repeat.return_value = True
+    bound_view(view, controller)
+    view.player_bar.set_repeat = MagicMock()
+    view._on_toggle_repeat()
+    controller.handle_toggle_repeat.assert_called_once()
+    view.player_bar.set_repeat.assert_called_once_with(True)

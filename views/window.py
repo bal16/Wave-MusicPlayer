@@ -66,6 +66,8 @@ class View(ctk.CTk):
         self.player_bar.on_volume = controller.handle_volume
         self.player_bar.on_mute = controller.handle_mute
         self.player_bar.on_favorite = controller.handle_toggle_current_favorite
+        self.player_bar.on_shuffle = self._on_toggle_shuffle
+        self.player_bar.on_repeat = self._on_toggle_repeat
         self.player_bar.on_seek = self._on_seek_commit
         # Hold the progress ticker off for the whole slider drag.
         self.player_bar.slider.bind("<ButtonPress-1>", self._on_seek_start, add="+")
@@ -271,6 +273,14 @@ class View(ctk.CTk):
         if self.controller is not None:
             active = self.controller.handle_toggle_favorites_filter()
             self.main_area.set_favorites_filter(active)
+
+    def _on_toggle_shuffle(self) -> None:
+        if self.controller is not None:
+            self.player_bar.set_shuffle(self.controller.handle_toggle_shuffle())
+
+    def _on_toggle_repeat(self) -> None:
+        if self.controller is not None:
+            self.player_bar.set_repeat(self.controller.handle_toggle_repeat())
 
     def _on_navigate(self, target: str) -> None:
         if self.controller is None:

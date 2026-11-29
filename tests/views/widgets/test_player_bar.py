@@ -32,6 +32,9 @@ def test_initial_state(bar):
     assert bar._cover_cache == {}
     assert bar.lbl_song_title.text == "Song Title"
     assert bar.lbl_art.image is not None  # bundled fallback
+    assert bar.btn_shuffle.kwargs["command"] == bar._emit_shuffle
+    assert bar.btn_loop.kwargs["command"] == bar._emit_repeat
+    assert "state" not in bar.btn_loop.kwargs
 
 
 def test_set_track_updates_labels_and_resets_progress(bar):
@@ -95,6 +98,24 @@ def test_set_favorite_swaps_icon(bar, monkeypatch):
     assert bar.like_button.image == "filled:22"
     bar.set_favorite(False)
     assert bar.like_button.image == "outline:22"
+
+
+def test_set_shuffle_swaps_icon(bar, monkeypatch):
+    monkeypatch.setattr(module, "get_shuffle_on", lambda: "shuffle_on")
+    monkeypatch.setattr(module, "get_shuffle", lambda: "shuffle_off")
+    bar.set_shuffle(True)
+    assert bar.btn_shuffle.image == "shuffle_on"
+    bar.set_shuffle(False)
+    assert bar.btn_shuffle.image == "shuffle_off"
+
+
+def test_set_repeat_swaps_icon(bar, monkeypatch):
+    monkeypatch.setattr(module, "get_repeat_on", lambda: "repeat_on")
+    monkeypatch.setattr(module, "get_repeat", lambda: "repeat_off")
+    bar.set_repeat(True)
+    assert bar.btn_loop.image == "repeat_on"
+    bar.set_repeat(False)
+    assert bar.btn_loop.image == "repeat_off"
 
 
 def test_set_cover_uses_bundled_asset_by_default(bar):
@@ -190,13 +211,17 @@ def test_emitters_call_bound_callbacks(bar):
     bar.on_prev = lambda: calls.append("prev")
     bar.on_mute = lambda: calls.append("mute")
     bar.on_favorite = lambda: calls.append("favorite")
+    bar.on_shuffle = lambda: calls.append("shuffle")
+    bar.on_repeat = lambda: calls.append("repeat")
 
     bar._emit_play()
     bar._emit_next()
     bar._emit_prev()
     bar._emit_mute()
     bar._emit_favorite()
-    assert calls == ["play", "next", "prev", "mute", "favorite"]
+    bar._emit_shuffle()
+    bar._emit_repeat()
+    assert calls == ["play", "next", "prev", "mute", "favorite", "shuffle", "repeat"]
 
 
 def test_emitters_without_callbacks_are_safe(bar):
@@ -205,3 +230,5 @@ def test_emitters_without_callbacks_are_safe(bar):
     bar._emit_prev()
     bar._emit_mute()
     bar._emit_favorite()
+    bar._emit_shuffle()
+    bar._emit_repeat()

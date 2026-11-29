@@ -17,6 +17,9 @@ from views.icons import (
     get_play_button,
     get_prev_button,
     get_repeat,
+    get_repeat_on,
+    get_shuffle,
+    get_shuffle_on,
 )
 from views.theme import format_duration, theme, truncate_text
 
@@ -36,6 +39,8 @@ class PlayerBar(ctk.CTkFrame):
         self.on_volume: Callable[[float], None] | None = None
         self.on_mute: Callable[[], None] | None = None
         self.on_favorite: Callable[[], None] | None = None
+        self.on_shuffle: Callable[[], None] | None = None
+        self.on_repeat: Callable[[], None] | None = None
 
         # Total duration of the current track (for slider mapping).
         self._total = 0.0
@@ -132,11 +137,22 @@ class PlayerBar(ctk.CTkFrame):
         )
         self.lbl_total_time.grid(row=0, column=2, pady=2, padx=5)
 
-        # Buttons (Prev, Play, Next)
+        # Buttons (Shuffle, Prev, Play, Next)
         # Use a dedicated row frame to avoid mixing pack/grid
         self.buttons_row = ctk.CTkFrame(self.controls_frame, fg_color="transparent")
         self.buttons_row.pack(pady=2)
 
+        self.btn_shuffle = ctk.CTkButton(
+            self.buttons_row,
+            text="",
+            image=get_shuffle(),
+            width=40,
+            fg_color="transparent",
+            border_width=0,
+            hover_color=theme.colors.surface,
+            command=self._emit_shuffle,
+        )
+        self.btn_shuffle.pack(side="left", padx=5)
         self.btn_prev = ctk.CTkButton(
             self.buttons_row,
             text="",
@@ -175,7 +191,7 @@ class PlayerBar(ctk.CTkFrame):
         self.volume_frame = ctk.CTkFrame(self, fg_color="transparent")
         self.volume_frame.grid(row=0, column=2, padx=(0, 20), sticky="ns")
 
-        # Loop button (non-functional until repeat is decided post-MVP).
+        # Repeat toggle button.
         self.btn_loop = ctk.CTkButton(
             self.volume_frame,
             text="",
@@ -183,7 +199,8 @@ class PlayerBar(ctk.CTkFrame):
             width=40,
             fg_color="transparent",
             border_width=0,
-            state="disabled",
+            hover_color=theme.colors.surface,
+            command=self._emit_repeat,
         )
         self.btn_loop.grid(row=0, column=0, pady=20, padx=0)
 
@@ -243,6 +260,12 @@ class PlayerBar(ctk.CTkFrame):
     def set_favorite(self, is_favorite: bool) -> None:
         icon = get_heart_filled(22) if is_favorite else get_heart_outline(22)
         self.like_button.configure(image=icon)
+
+    def set_shuffle(self, active: bool) -> None:
+        self.btn_shuffle.configure(image=get_shuffle_on() if active else get_shuffle())
+
+    def set_repeat(self, active: bool) -> None:
+        self.btn_loop.configure(image=get_repeat_on() if active else get_repeat())
 
     def set_cover(self, song_id: int | None, data: bytes | None) -> None:
         """Show embedded cover art, bundled fallback, or text placeholder.
@@ -319,3 +342,11 @@ class PlayerBar(ctk.CTkFrame):
     def _emit_favorite(self) -> None:
         if self.on_favorite is not None:
             self.on_favorite()
+
+    def _emit_shuffle(self) -> None:
+        if self.on_shuffle is not None:
+            self.on_shuffle()
+
+    def _emit_repeat(self) -> None:
+        if self.on_repeat is not None:
+            self.on_repeat()
